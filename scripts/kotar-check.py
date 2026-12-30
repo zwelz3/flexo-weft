@@ -23,6 +23,7 @@ for the profile in ``--profile``. Requires Playwright (``~/.cache/wb-test-venv``
 from __future__ import annotations
 
 import argparse
+import urllib.request
 import asyncio
 import json
 import sys
@@ -95,11 +96,12 @@ async def run(args: argparse.Namespace) -> int:
         await page.wait_for_timeout(8000)
         await page.screenshot(path=str(out / "kotar-history.png"))
         report["history"] = (await panel.inner_text())[:1500]
-        # The branch head is the row tagged with the branch name.
-        row = panel.locator("div", has=page.get_by_text(args.branch, exact=True)).last
-        head = await row.inner_text() if await row.count() else ""
-        report["head_row"] = head
-        await panel.get_by_text(args.branch, exact=True).first.click()
+        # The History tab labels a branch with its name, and flexo-sysmlv2 names every
+        # default branch "Initial", so find the head's row by the commit id Kotar shows.
+        with urllib.request.urlopen(f"{args.connection}/projects/{args.project}/branches/{args.branch}", timeout=120) as r:
+            head_id = json.load(r)["head"]["@id"]
+        report["head"] = head_id
+        await panel.get_by_text(head_id[:8], exact=True).first.click()
         await page.wait_for_timeout(5000)
         inspect = page.get_by_role("button", name="Inspect elements…")
         if await inspect.count():
