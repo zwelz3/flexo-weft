@@ -1,0 +1,14 @@
+<configuration>
+    <!-- Used by scripts/flexo-up.sh for layer 1 and the SysML v2 service in place of the
+         jars' own logback.xml, which logs every SPARQL request at DEBUG. -->
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%date{"yyyy-MM-dd'T'HH:mm:ss,SSSXXX", UTC} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <root level="INFO">
+        <appender-ref ref="STDOUT" />
+    </root>
+    <logger name="org.apache.jena" level="WARN"/>
+    <logger name="io.netty" level="WARN"/>
+</configuration>

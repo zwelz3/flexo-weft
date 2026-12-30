@@ -21,7 +21,12 @@ images="$here/vendor/images"
 fuseki_port="${FLEXO_FUSEKI_PORT:-9030}"
 layer1_port="${FLEXO_LAYER1_PORT:-9080}"
 sysmlv2_port="${FLEXO_SYSMLV2_PORT:-9083}"
-heap="${FLEXO_HEAP:-2g}"
+heap="${FLEXO_HEAP:-6g}"
+# The quadstore's dataset: "tdb2" (default) keeps it on disk under state/fuseki; "mem" holds
+# it in memory, as the reference compose file does, and loses it when Fuseki stops. A
+# mirror is rebuilt from git with `flexo-weft sync`, so "mem" suits a viewer's stack; it
+# loads a large model several times faster (see README.md).
+store="${FLEXO_STORE:-tdb2}"
 # The IRI layer 1 mints its resources under; the seed (stack/cluster.trig) uses it.
 root_context="http://layer1-service"
 org="${FLEXO_SYSMLV2_ORG:-sysmlv2}"
@@ -117,15 +122,20 @@ start() { # name port command...
   echo "$name: started (pid $!, port $port, log $state/logs/$name.log)"
 }
 
-# 1. Fuseki 4.6.1 with a persistent TDB2 dataset /ds (the compose file runs it in memory
-#    from cluster.trig). The seed is loaded once, when the database is new.
+# 1. Fuseki 4.6.1 with the dataset /ds, on disk (TDB2) or in memory (the compose file
+#    runs it in memory from cluster.trig). The seed is loaded when the dataset is new.
 fresh=0
-[ -d "$state/fuseki/ds" ] || fresh=1
-mkdir -p "$state/fuseki/ds" "$state/fuseki/base"
+case "$store" in
+  tdb2) [ -d "$state/fuseki/ds" ] || fresh=1; dataset=(--tdb2 --loc="$state/fuseki/ds") ;;
+  mem) running fuseki || fresh=1; dataset=(--mem) ;;
+  *) echo "flexo-up: FLEXO_STORE is tdb2 or mem, not $store" >&2; exit 2 ;;
+esac
+mkdir -p "$state/fuseki/base"
+[ "$store" = tdb2 ] && mkdir -p "$state/fuseki/ds"
 start fuseki "$fuseki_port" env FUSEKI_BASE="$state/fuseki/base" \
   "$java" -Xmx"$heap" -Dlog4j.configurationFile="$images/fuseki/root/fuseki/log4j2.properties" \
   -jar "$images/fuseki/root/fuseki/jena-fuseki-server-4.6.1.jar" \
-  --localhost --port="$fuseki_port" --tdb2 --loc="$state/fuseki/ds" --update /ds
+  --localhost --port="$fuseki_port" "${dataset[@]}" --update /ds
 wait_http fuseki "http://127.0.0.1:$fuseki_port/ds/sparql?query=ASK%7B%7D" 60
 if [ "$fresh" -eq 1 ]; then
   curl -fsS -o /dev/null -X POST -H "Content-Type: application/trig" \
@@ -143,7 +153,7 @@ start layer1 "$layer1_port" env \
   FLEXO_MMS_GRAPH_STORE_PROTOCOL_URL="http://127.0.0.1:$fuseki_port/ds/data" \
   JWT_DOMAIN="$jwt_domain" JWT_AUDIENCE="$jwt_audience" JWT_REALM=flexo-mms \
   JWT_SECRET="$(cat "$state/jwt-secret")" \
-  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap" \
+  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap -Dlogback.configurationFile=$here/stack/logback.xml" \
   "$images/layer1/root/application/bin/org.openmbee.flexo.mms.layer1"
 wait_http layer1 "http://127.0.0.1:$layer1_port/orgs" 120 -H "Authorization: Bearer $token"
 
@@ -151,7 +161,7 @@ wait_http layer1 "http://127.0.0.1:$layer1_port/orgs" 120 -H "Authorization: Bea
 start sysmlv2 "$sysmlv2_port" env \
   FLEXO_HOST=127.0.0.1 FLEXO_PROTOCOL=http FLEXO_PORT="$layer1_port" \
   FLEXO_SYSMLV2_ORG="$org" FLEXO_AUTH="Bearer $token" \
-  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap" \
+  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap -Dlogback.configurationFile=$here/stack/logback.xml" \
   "$images/sysmlv2/root/application/bin/org.openmbee.flexo.sysmlv2" -port="$sysmlv2_port"
 wait_http sysmlv2 "http://127.0.0.1:$sysmlv2_port/projects" 120
 
