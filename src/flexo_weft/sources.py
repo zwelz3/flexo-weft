@@ -120,10 +120,17 @@ def _weft():
     return profile, refs, settings, versions, read_configuration, Selection
 
 
-def _model_settings_at(root: Path, configuration_file: Path, commit: str | None):
+def _model_settings_at(
+    root: Path,
+    configuration_file: Path,
+    commit: str | None,
+    patterns: Sequence[str] | None = None,
+    with_profile: bool | None = None,
+):
+    """The ``[model]`` settings, each replaced by the one given (Weft's ``--sources``, ``--profile``)."""
     profile, refs, settings, versions, read_configuration, Selection = _weft()
     stated = read_configuration(configuration_file)
-    selection = Selection()
+    selection = Selection(tuple(patterns) if patterns else None, with_profile)
     if commit is None:
         return selection.over(stated.model, str(configuration_file))
     try:
@@ -137,6 +144,8 @@ def sources_at(
     configuration_file: Path,
     commit: str,
     untracked: Sequence[str] = (),
+    patterns: Sequence[str] | None = None,
+    with_profile: bool | None = None,
 ) -> Sources:
     """Return the project's sources at ``commit``, as Weft derives the commit.
 
@@ -144,7 +153,7 @@ def sources_at(
     gives the source patterns and whether the profile is added.
     """
     profile, refs, *_ = _weft()
-    model = _model_settings_at(root, configuration_file, commit)
+    model = _model_settings_at(root, configuration_file, commit, patterns, with_profile)
     try:
         project = refs.sources_at(root, commit, list(model.sources))
     except Exception as error:
@@ -187,7 +196,11 @@ def scratch_index(root: Path, untracked: Sequence[str]) -> Iterator[None]:
 
 
 def working_tree_sources(
-    root: Path, configuration_file: Path, untracked: Sequence[str] = ()
+    root: Path,
+    configuration_file: Path,
+    untracked: Sequence[str] = (),
+    patterns: Sequence[str] | None = None,
+    with_profile: bool | None = None,
 ) -> Sources:
     """Return the project's sources in the working tree, as Weft reads them.
 
@@ -195,7 +208,7 @@ def working_tree_sources(
     are read with the contents the working tree holds.
     """
     profile, refs, settings, versions, *_ = _weft()
-    model = _model_settings_at(root, configuration_file, None)
+    model = _model_settings_at(root, configuration_file, None, patterns, with_profile)
     tracked = tracked_names(root, None)
     with scratch_index(root, untracked):
         try:

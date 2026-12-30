@@ -59,6 +59,10 @@ class Settings:
     """``full`` or ``compact`` JSON (:data:`flexo_weft.convert.FORMATS`)."""
     untracked: tuple[str, ...] = ()
     """Patterns of gitignored sources read from the working tree (``generated/*.sysml``)."""
+    sources: tuple[str, ...] | None = None
+    """Source patterns in place of the ``[model]`` table's (Weft's ``--sources``)."""
+    profile: bool | None = None
+    """Whether the profile is added, in place of the ``[model]`` table's (Weft's ``--profile``)."""
     token: str | None = None
     live_branch: str = "live"
     record_dir: Path | None = None
@@ -67,6 +71,16 @@ class Settings:
     @property
     def client(self) -> Client:
         return Client(self.url, self.token)
+
+    def sources_at(self, commit: str) -> src.Sources:
+        return src.sources_at(
+            self.root, self.configuration, commit, self.untracked, self.sources, self.profile
+        )
+
+    def working_tree(self) -> src.Sources:
+        return src.working_tree_sources(
+            self.root, self.configuration, self.untracked, self.sources, self.profile
+        )
 
     def record(self) -> Record:
         directory = self.record_dir or Path(
@@ -136,7 +150,7 @@ def ensure_branch(settings: Settings, branch: str, start: str | None = None) -> 
 
 def _settings_tag(settings: Settings) -> str:
     """A digest of the settings a conversion depends on, recorded with each commit."""
-    text = f"{settings.form}|{','.join(settings.untracked)}"
+    text = f"{settings.form}|{','.join(settings.untracked)}|{settings.sources}|{settings.profile}"
     return hashlib.sha1(text.encode()).hexdigest()[:10]
 
 
@@ -205,7 +219,7 @@ def push(settings: Settings, ref: str = "HEAD", branch: str | None = None, force
     ensure_branch(settings, branch)
     subject = git(root, "log", "-1", "--format=%s", commit)
     started = time.monotonic()
-    sources = src.sources_at(root, settings.configuration, commit, settings.untracked)
+    sources = settings.sources_at(commit)
     elements = conv.convert(sources, settings.library, settings.form)
     converted = time.monotonic() - started
     description = f"git {commit} {subject}"
@@ -329,7 +343,7 @@ def mirror_working_tree(settings: Settings, branch: str, start: str | None = Non
         if cached is not None and cached.get("flexo") == head:
             record.save_digests(branch, head, cached["digests"], form=cached.get("form"))
     started = time.monotonic()
-    sources = src.working_tree_sources(settings.root, settings.configuration, settings.untracked)
+    sources = settings.working_tree()
     elements = conv.convert(sources, settings.library, settings.form)
     converted = time.monotonic() - started
     head_commit = git(settings.root, "rev-parse", "HEAD", check=False)

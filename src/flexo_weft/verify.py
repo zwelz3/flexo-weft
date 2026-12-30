@@ -51,7 +51,7 @@ def compare_api(local: list[dict[str, Any]], remote: list[dict[str, Any]], sampl
     by_remote = {e["@id"]: e for e in remote}
     shared = sorted(set(by_local) & set(by_remote))
     rng = random.Random(seed)
-    picked = rng.sample(shared, min(sample, len(shared)))
+    picked = shared if sample <= 0 else rng.sample(shared, min(sample, len(shared)))
     differing: Counter[str] = Counter()
     examples: dict[str, Any] = {}
     identical = 0

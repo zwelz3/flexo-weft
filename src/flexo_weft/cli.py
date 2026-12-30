@@ -63,9 +63,9 @@ def library_path(option: str | None) -> Path:
 def settings_from(args: argparse.Namespace) -> mirror.Settings:
     start = Path(args.project_dir).resolve() if args.project_dir else Path.cwd()
     configuration = find_configuration(start)
-    root = configuration.parent
+    root = Path(args.root).resolve() if args.root else configuration.parent
     weft = tomllib.loads(configuration.read_text(encoding="utf-8-sig"))
-    own_file = Path(args.config) if args.config else root / "flexo-weft.toml"
+    own_file = Path(args.config) if args.config else configuration.parent / "flexo-weft.toml"
     own: dict[str, Any] = {}
     if own_file.is_file():
         own = tomllib.loads(own_file.read_text()).get("flexo", {})
@@ -85,6 +85,8 @@ def settings_from(args: argparse.Namespace) -> mirror.Settings:
         library=library_path(args.library or own.get("library")),
         form=args.json or own.get("json", "full"),
         untracked=untracked,
+        sources=tuple(args.sources) if args.sources else (tuple(own["sources"]) if own.get("sources") else None),
+        profile=args.profile if args.profile is not None else own.get("profile"),
         token=token,
         live_branch=own.get("live-branch", "live"),
         record_dir=Path(args.record_dir) if args.record_dir else None,
@@ -173,10 +175,9 @@ def cmd_convert(args: argparse.Namespace) -> int:
     """Write the JSON a push would send, without Flexo (for inspection and tests)."""
     settings = settings_from(args)
     if args.working_tree:
-        sources = src.working_tree_sources(settings.root, settings.configuration, settings.untracked)
+        sources = settings.working_tree()
     else:
-        commit = mirror.resolve(settings.root, args.ref)
-        sources = src.sources_at(settings.root, settings.configuration, commit, settings.untracked)
+        sources = settings.sources_at(mirror.resolve(settings.root, args.ref))
     elements = conv.convert(sources, settings.library, settings.form)
     out = sys.stdout if args.output == "-" else open(args.output, "w")
     json.dump(elements, out)
@@ -200,7 +201,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     entry = settings.record().mirrored(branch, commit)
     if entry is None:
         raise mirror.MirrorError(f"{commit[:12]} is not mirrored to {branch}; run flexo-weft push first")
-    sources = src.sources_at(settings.root, settings.configuration, commit, settings.untracked)
+    sources = settings.sources_at(commit)
     local = conv.convert(sources, settings.library, settings.form)
     out: dict[str, Any] = {"git": commit, "branch": branch, "flexo_commit": entry["flexo"]}
     started = time.monotonic()
@@ -239,6 +240,9 @@ def parser() -> argparse.ArgumentParser:
         action="append",
         help="pattern of gitignored sources to read from the working tree (repeatable)",
     )
+    common.add_argument("--root", help="the project root, when it is not the directory of weft.toml (Weft's --root)")
+    common.add_argument("--sources", action="append", help="source pattern relative to the root, in place of [model] sources (repeatable)")
+    common.add_argument("--profile", action=argparse.BooleanOptionalAction, default=None, help="add Weft's profile (in place of [model] profile)")
     common.add_argument("--record-dir", help="where the git-to-Flexo record is kept (default: in the git directory)")
 
     top = argparse.ArgumentParser(prog="flexo-weft", description="One-way mirror of a Weft project into Flexo MMS")
