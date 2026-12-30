@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state="${FLEXO_STATE:-$here/state}"
 
-for name in sysmlv2 layer1 fuseki; do
+for name in cors sysmlv2 layer1 fuseki; do
   pidfile="$state/run/$name.pid"
   if [ ! -f "$pidfile" ]; then
     echo "$name: not running"

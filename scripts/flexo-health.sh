@@ -14,4 +14,5 @@ check() { # name url expected-code [curl args]
 check fuseki "http://127.0.0.1:${FLEXO_FUSEKI_PORT:-9030}/ds/sparql?query=ASK%7B%7D" 200
 check layer1 "http://127.0.0.1:${FLEXO_LAYER1_PORT:-9080}/orgs/${FLEXO_SYSMLV2_ORG:-sysmlv2}" 200 -H "Authorization: Bearer $token"
 check sysmlv2 "http://127.0.0.1:${FLEXO_SYSMLV2_PORT:-9083}/projects" 200
+check cors "http://127.0.0.1:${FLEXO_CORS_PORT:-9084}/sysmlv2/projects" 200 -H "Origin: http://127.0.0.1:8766"
 exit $ok

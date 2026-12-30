@@ -8,7 +8,8 @@
 #   scripts/flexo-up.sh --status   only report what runs
 #
 # Ports (override with the variables): Fuseki FLEXO_FUSEKI_PORT=9030, layer 1
-# FLEXO_LAYER1_PORT=9080, SysML v2 API FLEXO_SYSMLV2_PORT=9083. Everything the stack
+# FLEXO_LAYER1_PORT=9080, SysML v2 API FLEXO_SYSMLV2_PORT=9083, and a CORS front for
+# browser clients FLEXO_CORS_PORT=9084 (/sysmlv2/ and /mms/). Everything the stack
 # writes is under state/ (override with FLEXO_STATE): PID files, logs, the TDB2
 # database, the JWT secret and a token (state/token) minted from it. The SysML v2
 # service sends that token to layer 1 for any request that carries no Authorization
@@ -21,6 +22,7 @@ images="$here/vendor/images"
 fuseki_port="${FLEXO_FUSEKI_PORT:-9030}"
 layer1_port="${FLEXO_LAYER1_PORT:-9080}"
 sysmlv2_port="${FLEXO_SYSMLV2_PORT:-9083}"
+cors_port="${FLEXO_CORS_PORT:-9084}"
 heap="${FLEXO_HEAP:-6g}"
 # The quadstore's dataset: "tdb2" (default) keeps it on disk under state/fuseki; "mem" holds
 # it in memory, as the reference compose file does, and loses it when Fuseki stops. A
@@ -38,7 +40,7 @@ running() { # name
 }
 
 if [ "${1:-}" = "--status" ]; then
-  for name in fuseki layer1 sysmlv2; do
+  for name in fuseki layer1 sysmlv2 cors; do
     if running "$name"; then echo "$name: running (pid $(cat "$state/run/$name.pid"))"; else echo "$name: stopped"; fi
   done
   exit 0
@@ -172,6 +174,12 @@ if [ "$code" != "200" ]; then
     --data-binary "<> <http://purl.org/dc/terms/title> \"SysML v2\"@en ." "http://127.0.0.1:$layer1_port/orgs/$org"
   echo "layer1: created org $org"
 fi
+
+# 5. The CORS front for browser clients such as Kotar (scripts/flexo-cors-proxy.py).
+start cors "$cors_port" "$python" "$here/scripts/flexo-cors-proxy.py" --port "$cors_port" \
+  --sysmlv2 "http://127.0.0.1:$sysmlv2_port" --mms "http://127.0.0.1:$layer1_port" \
+  --token-file "$state/token"
+wait_http cors "http://127.0.0.1:$cors_port/sysmlv2/projects" 30
 
 # Health: each service answers.
 "$here/scripts/flexo-health.sh"
