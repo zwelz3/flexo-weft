@@ -135,6 +135,18 @@ locally. A `kind: "mms"` entry at `http://127.0.0.1:9084/mms` reaches layer 1 wi
 stack's token. What Kotar does with the connection is in Results below;
 `scripts/kotar-check.py` repeats it headless.
 
+## Security of the local stack
+
+Every service listens on 127.0.0.1 only. The SysML v2 service and the CORS front send the
+stack's administrator token for any request that carries none, so anything that can reach
+those ports can change the mirror. The CORS front therefore serves only pages from this
+machine (`127.0.0.1`, `localhost`, `[::1]` or a `*.localhost` name, any port) and refuses
+a request whose `Origin` names another site with 403; add a site with `--origin` or allow
+all with `--any-origin`. The SysML v2 service on 9083 sends no CORS headers, so a page on
+another site cannot read it or send it the JSON requests it accepts. The mirror holds only
+what git holds and `flexo-weft sync` rebuilds it, but do not expose these ports beyond
+the machine.
+
 ## Tests
 
 ```sh

@@ -234,3 +234,25 @@ def test_holds_adopts_only_an_identical_read_back():
     assert not holds(_Settings(read_back[:1]), "c", local)
     changed = [read_back[0], {"@id": "a", "@type": "Part", "n": 2}]
     assert not holds(_Settings(changed), "c", local)
+
+
+def _cors_proxy():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "flexo-cors-proxy.py"
+    spec = importlib.util.spec_from_file_location("flexo_cors_proxy", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cors_proxy_serves_local_pages_and_refuses_other_sites():
+    proxy = _cors_proxy()
+    allowed = lambda origin, origins=(), any_origin=False: proxy.origin_allowed(origin, set(origins), any_origin)  # noqa: E731
+    assert allowed(None)
+    for origin in ("http://127.0.0.1:8766", "http://localhost:8765", "http://kotar.localhost:8765", "http://[::1]:8766"):
+        assert allowed(origin), origin
+    for origin in ("https://evil.example", "http://localhost.evil.example", "null", "file://"):
+        assert not allowed(origin), origin
+    assert allowed("https://kotar.app", ["https://kotar.app"])
+    assert allowed("https://evil.example", any_origin=True)

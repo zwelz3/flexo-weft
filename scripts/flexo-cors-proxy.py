@@ -13,9 +13,15 @@ and adds ``Access-Control-Allow-*`` and ``Cross-Origin-Resource-Policy: cross-or
 to every answer. It answers a preflight ``OPTIONS`` itself. Requests to layer 1 without
 an ``Authorization`` header get the stack's token when ``--token-file`` is given.
 
-    flexo-cors-proxy.py [--port 9084] [--origin http://127.0.0.1:8766 ...]
+    flexo-cors-proxy.py [--port 9084] [--origin https://example.test ...] [--any-origin]
 
-Without ``--origin`` every origin is allowed. It listens on 127.0.0.1 only.
+It listens on 127.0.0.1 only. By default it serves pages whose origin is on this machine
+(``http(s)://127.0.0.1``, ``localhost``, ``[::1]`` or a ``*.localhost`` name, any port) and
+each ``--origin``. A request whose ``Origin`` header names any other site is refused with
+403, because the stack answers unauthenticated requests with its own administrator token
+and a page on another site must not be able to change the mirror through the browser.
+Requests without an ``Origin`` header (command-line clients) pass. ``--any-origin``
+allows every origin.
 """
 
 from __future__ import annotations
@@ -30,25 +36,53 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "trailers", "transfer-encoding", "upgrade", "host", "content-length"}
 
 
-def make_handler(routes: dict[str, str], origins: set[str], token: str | None):
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def is_local_origin(origin: str) -> bool:
+    """Whether ``origin`` is a page served from this machine."""
+    parts = urllib.parse.urlsplit(origin)
+    host = (parts.hostname or "").lower()
+    return parts.scheme in ("http", "https") and (host in LOOPBACK or host.endswith(".localhost"))
+
+
+def origin_allowed(origin: str | None, origins: set[str], any_origin: bool) -> bool:
+    """Whether a request carrying ``origin`` (``None`` when it has no Origin header) is served."""
+    return origin is None or any_origin or origin in origins or is_local_origin(origin)
+
+
+def make_handler(routes: dict[str, str], origins: set[str], token: str | None, any_origin: bool = False):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt: str, *args) -> None:  # noqa: D401
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
+        def refused(self) -> bool:
+            """Answer 403 and return True when the request's Origin is not allowed."""
+            origin = self.headers.get("Origin")
+            if origin_allowed(origin, origins, any_origin):
+                return False
+            body = f"origin {origin} is not allowed; start the proxy with --origin {origin}\n".encode()
+            self.send_response(403)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return True
+
         def cors(self) -> None:
             origin = self.headers.get("Origin")
-            if origin and (not origins or origin in origins):
+            if origin and origin_allowed(origin, origins, any_origin):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Credentials", "true")
-            elif not origins:
-                self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Expose-Headers", "Link, ETag, X-SysML-Diagnostic, Location")
             self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
 
         def do_OPTIONS(self) -> None:
+            if self.refused():
+                return
             self.send_response(204)
             self.cors()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS")
@@ -59,6 +93,8 @@ def make_handler(routes: dict[str, str], origins: set[str], token: str | None):
             self.end_headers()
 
         def forward(self) -> None:
+            if self.refused():
+                return
             prefix = self.path.split("/", 2)[1] if self.path.startswith("/") else ""
             target = routes.get(prefix)
             if target is None:
@@ -115,10 +151,11 @@ def main() -> int:
     parser.add_argument("--sysmlv2", default="http://127.0.0.1:9083")
     parser.add_argument("--mms", default="http://127.0.0.1:9080")
     parser.add_argument("--origin", action="append", default=[], help="allowed origin (repeatable)")
+    parser.add_argument("--any-origin", action="store_true", help="allow every origin")
     parser.add_argument("--token-file", help="token sent to layer 1 when a request has none")
     args = parser.parse_args()
     token = open(args.token_file).read().strip() if args.token_file else None
-    handler = make_handler({"sysmlv2": args.sysmlv2, "mms": args.mms}, set(args.origin), token)
+    handler = make_handler({"sysmlv2": args.sysmlv2, "mms": args.mms}, set(args.origin), token, args.any_origin)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
     print(f"CORS front on http://127.0.0.1:{args.port}/sysmlv2/ and /mms/", file=sys.stderr, flush=True)
     server.serve_forever()
