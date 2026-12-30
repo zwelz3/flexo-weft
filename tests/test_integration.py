@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 def stack_up() -> bool:
     try:
-        Client(URL, timeout=5).projects()
+        Client(URL, timeout=60).projects()
         return True
     except (FlexoError, OSError):
         return False

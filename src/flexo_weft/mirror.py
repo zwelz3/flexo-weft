@@ -192,6 +192,7 @@ def commit_state(
         # the head rather than load the model again.
         settings.log(f"{branch} head {head} already holds these {len(elements)} elements; adopting it")
         record.save_digests(branch, head, new_digests, form=settings.form)
+        settings.adopted = True
         return head, None, True, 0.0
     started = time.monotonic()
     if whole:
@@ -251,6 +252,7 @@ def push(settings: Settings, ref: str = "HEAD", branch: str | None = None, force
         "elements": len(elements),
         "sent": len(elements) if whole else (len(delta.upserts) + len(delta.deletes) if delta else 0),
         "whole": whole,
+        "adopted": settings.__dict__.pop("adopted", False),
         "untracked": list(sources.untracked),
         "settings": _settings_tag(settings),
         "convert_seconds": round(converted, 2),

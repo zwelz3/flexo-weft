@@ -24,6 +24,8 @@ layer1_port="${FLEXO_LAYER1_PORT:-9080}"
 sysmlv2_port="${FLEXO_SYSMLV2_PORT:-9083}"
 cors_port="${FLEXO_CORS_PORT:-9084}"
 heap="${FLEXO_HEAP:-6g}"
+# The SysML v2 service builds a whole commit's JSON in memory on a read of its elements.
+sysmlv2_heap="${FLEXO_SYSMLV2_HEAP:-$heap}"
 # The quadstore's dataset: "tdb2" (default) keeps it on disk under state/fuseki; "mem" holds
 # it in memory, as the reference compose file does, and loses it when Fuseki stops. A
 # mirror is rebuilt from git with `flexo-weft sync`, so "mem" suits a viewer's stack; it
@@ -164,7 +166,7 @@ start sysmlv2 "$sysmlv2_port" env \
   FLEXO_HOST=127.0.0.1 FLEXO_PROTOCOL=http FLEXO_PORT="$layer1_port" \
   FLEXO_SYSMLV2_ORG="$org" FLEXO_AUTH="Bearer $token" \
   FLEXO_DEFAULT_TIMEOUT="${FLEXO_TIMEOUT:-14400}" \
-  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap -Dlogback.configurationFile=$here/stack/logback.xml" \
+  JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$sysmlv2_heap -Dlogback.configurationFile=$here/stack/logback.xml" \
   "$images/sysmlv2/root/application/bin/org.openmbee.flexo.sysmlv2" -port="$sysmlv2_port" -host=127.0.0.1
 wait_http sysmlv2 "http://127.0.0.1:$sysmlv2_port/projects" 120
 
