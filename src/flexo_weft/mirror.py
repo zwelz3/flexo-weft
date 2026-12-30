@@ -24,7 +24,7 @@ from typing import Any
 
 from flexo_weft import convert as conv
 from flexo_weft import sources as src
-from flexo_weft.client import Client
+from flexo_weft.client import Client, FlexoError
 from flexo_weft.record import Record, flexo_id
 
 
@@ -154,6 +154,18 @@ def _settings_tag(settings: Settings) -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:10]
 
 
+def holds(settings: Settings, flexo_commit: str, elements: list[dict[str, Any]]) -> bool:
+    """Whether the Flexo commit holds exactly ``elements`` (compared after read-back)."""
+    try:
+        remote = settings.client.elements(settings.project, flexo_commit)
+    except FlexoError:
+        return False
+    if len(remote) != len(elements):
+        return False
+    local = {e["@id"]: conv.digest(conv.normalized(e)) for e in elements}
+    return local == {e.get("@id"): conv.digest(conv.normalized(e)) for e in remote}
+
+
 def commit_state(
     settings: Settings,
     branch: str,
@@ -174,6 +186,13 @@ def commit_state(
     cached = record.load_digests(branch)
     new_digests = conv.digests(elements)
     whole = cached is None or cached.get("flexo") != head
+    if whole and head and holds(settings, head, elements):
+        # A whole commit whose answer was lost (the request timed out after layer 1 had
+        # accepted it), or a branch someone else already brought to this state: adopt
+        # the head rather than load the model again.
+        settings.log(f"{branch} head {head} already holds these {len(elements)} elements; adopting it")
+        record.save_digests(branch, head, new_digests, form=settings.form)
+        return head, None, True, 0.0
     started = time.monotonic()
     if whole:
         change = [{"@type": "DataVersion", "identity": {"@id": e["@id"]}, "payload": e} for e in elements]

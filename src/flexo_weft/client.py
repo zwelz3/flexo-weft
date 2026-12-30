@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-TIMEOUT = 3600.0
+TIMEOUT = 4 * 3600.0  # above the stack's FLEXO_DEFAULT_TIMEOUT; a large first commit takes over 30 minutes
 """Seconds a request may take; a commit of a large model takes minutes."""
 
 

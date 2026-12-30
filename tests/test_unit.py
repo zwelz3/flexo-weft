@@ -206,3 +206,31 @@ def test_record_round_trip(tmp_path: Path):
     assert again.head("main")["flexo"] == "f1"
     assert again.load_digests("main") == {"flexo": "f1", "digests": {"a": "1"}, "form": "full"}
     assert Record.load(tmp_path, "http://other:1", "demo").head("main") is None
+
+
+class _Elements:
+    """A client stub whose ``elements`` returns a fixed read-back."""
+
+    def __init__(self, remote):
+        self.remote = remote
+
+    def elements(self, project, commit):
+        return self.remote
+
+
+class _Settings:
+    project = "p"
+
+    def __init__(self, remote):
+        self.client = _Elements(remote)
+
+
+def test_holds_adopts_only_an_identical_read_back():
+    from flexo_weft.mirror import holds
+
+    local = [{"@id": "a", "@type": "Part", "n": 1}, {"@id": "b", "@type": "Part", "n": [1, 2]}]
+    read_back = [{"n": [1.0, 2.0], "@type": "Part", "@id": "b"}, {"@id": "a", "@type": "Part", "n": 1.0}]
+    assert holds(_Settings(read_back), "c", local)
+    assert not holds(_Settings(read_back[:1]), "c", local)
+    changed = [read_back[0], {"@id": "a", "@type": "Part", "n": 2}]
+    assert not holds(_Settings(changed), "c", local)
