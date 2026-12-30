@@ -122,7 +122,8 @@ Further defaults this repository chose:
 | Point | Default | Alternative |
 |---|---|---|
 | JSON form | `full`: the JSON Weft's normative graph is derived from, so Flexo holds exactly Weft's elements. | `compact` (`--json compact`): the same ids, no implied elements or derived properties, about a seventh of the size, for large models on a small server. |
-| Quadstore | Fuseki TDB2 on disk (`FLEXO_STORE=tdb2`). | `FLEXO_STORE=mem`, the reference deployment's in-memory dataset: several times faster; a restart loses the mirror, which `flexo-weft sync` rebuilds from git. |
+| Adopting a head | `push` reads the branch head back before a whole commit and records it, without committing, when it already holds exactly the converted state. | Always load (simpler, but a lost answer on a large model costs another full load). The read costs seconds on small models and about 2 minutes on sewol. |
+| Quadstore | Fuseki TDB2 on disk (`FLEXO_STORE=tdb2`). | `FLEXO_STORE=mem`, the reference deployment's in-memory dataset: no disk writes (not timed here); a restart loses the mirror, which `flexo-weft sync` rebuilds from git. |
 | The record | In the checkout's git directory (`<git common dir>/flexo-weft/`), never committed. | `--record-dir` for CI, which caches the directory between runs. A server-side record (triples on the layer 1 repository) would let any runner recover it; not built. |
 | Git tags | Not mirrored. Decision 0001 maps git tags to Flexo locks. | A `push --tag` that creates a SysML v2 tag at the mirrored commit; left out because every lock makes layer 1 keep a snapshot of the whole model. |
 | Browser access | A CORS front (`scripts/flexo-cors-proxy.py`, port 9084), because flexo-sysmlv2 v0.2.1 sends no CORS headers. | flexo-sysmlv2 after v0.2.1 has `FLEXO_CORS_ALLOWED_ORIGINS`; with an image that carries it, the front is not needed. |
@@ -144,8 +145,19 @@ mirror meets; the mirror does not change them.
   read back equals the converted element key by key (integers come back as integers).
 - `previousCommit` is always `null` (the code that fills it is commented out in v0.2.1),
   so a client cannot walk a branch's history; Kotar's History tab shows only branch heads.
-- `GET .../commits/{id}/changes` answers 501; Kotar asks for it on each commit it opens.
+- flexo-sysmlv2 names a project's default branch `Initial` whatever name the request
+  gives; branches created later keep their name. Kotar's History tab shows that name.
+- `.../commits/{id}/changes` answers 501; Kotar asks for it (`HEAD`) on each commit it opens.
 - Kotar first asks for elements as `application/vnd.sysmlv2.s2c+cbor`, gets 406, and
   retries as JSON.
-- A commit costs about 40 to 70 seconds on TDB2 even when it changes two elements, because
-  layer 1 rewrites the branch's state; most of that is Fuseki.
+- A commit costs about 40 to 70 seconds on TDB2 for `models/weft` (27,278 elements) even
+  when it changes two elements, because layer 1 rewrites the branch's state; most of that
+  is Fuseki.
+- A whole commit of 163,690 elements (sewol, 9.4 million triples) took 55 minutes in
+  layer 1. flexo-sysmlv2 gives up on a layer 1 request after `FLEXO_DEFAULT_TIMEOUT`
+  seconds (default 1800) and answers 500 while layer 1 goes on and commits. `flexo-up.sh`
+  sets 4 hours, and `push` adopts a branch head that already holds exactly the converted
+  state (`mirror.holds`, compared after read-back), so a retry after a lost answer costs
+  one read instead of another load.
+- flexo-sysmlv2 builds a commit's whole element list in memory: reading those 163,690
+  elements failed with a 12 GB heap and took 133 s with 24 GB (`FLEXO_SYSMLV2_HEAP`).
