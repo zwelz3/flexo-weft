@@ -156,15 +156,16 @@ start layer1 "$layer1_port" env \
   JWT_DOMAIN="$jwt_domain" JWT_AUDIENCE="$jwt_audience" JWT_REALM=flexo-mms \
   JWT_SECRET="$(cat "$state/jwt-secret")" \
   JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap -Dlogback.configurationFile=$here/stack/logback.xml" \
-  "$images/layer1/root/application/bin/org.openmbee.flexo.mms.layer1"
+  "$images/layer1/root/application/bin/org.openmbee.flexo.mms.layer1" -host=127.0.0.1
 wait_http layer1 "http://127.0.0.1:$layer1_port/orgs" 120 -H "Authorization: Bearer $token"
 
 # 3. Flexo SysML v2 API (env/flexo-sysmlv2.env), forwarding to layer 1.
 start sysmlv2 "$sysmlv2_port" env \
   FLEXO_HOST=127.0.0.1 FLEXO_PROTOCOL=http FLEXO_PORT="$layer1_port" \
   FLEXO_SYSMLV2_ORG="$org" FLEXO_AUTH="Bearer $token" \
+  FLEXO_DEFAULT_TIMEOUT="${FLEXO_TIMEOUT:-14400}" \
   JAVA_HOME="$JAVA_HOME" JAVA_OPTS="-Xmx$heap -Dlogback.configurationFile=$here/stack/logback.xml" \
-  "$images/sysmlv2/root/application/bin/org.openmbee.flexo.sysmlv2" -port="$sysmlv2_port"
+  "$images/sysmlv2/root/application/bin/org.openmbee.flexo.sysmlv2" -port="$sysmlv2_port" -host=127.0.0.1
 wait_http sysmlv2 "http://127.0.0.1:$sysmlv2_port/projects" 120
 
 # 4. The org the SysML v2 service keeps its projects in (layer 1 PUT /orgs/{org}).
